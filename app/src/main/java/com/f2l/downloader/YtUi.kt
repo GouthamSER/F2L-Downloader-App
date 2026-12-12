@@ -49,6 +49,7 @@ fun YouTubePanel(
     textSecondary: Color,
     surface: Color,
     canAdd: Boolean,
+    defaultQuality: String = "ask",
     onAdd: (YtDlpEngine.Info, YtDlpEngine.Option) -> Unit
 ) {
     val context = LocalContext.current
@@ -62,7 +63,19 @@ fun YouTubePanel(
     LaunchedEffect(url, attempt) {
         loading = true; error = null
         runCatching { YtDlpEngine.fetchInfo(context, url) }
-            .onSuccess { info = it }
+            .onSuccess {
+                info = it
+                // Settings -> default YouTube quality: preselect (user can still change before tapping Download)
+                when (defaultQuality) {
+                    "audio" -> { audioTab = true; selected = 0 }
+                    "ask" -> {}
+                    else -> defaultQuality.toIntOrNull()?.let { h ->
+                        audioTab = false
+                        val idx = it.video.indexOfFirst { o -> (o.label.removeSuffix("p").toIntOrNull() ?: 0) <= h }
+                        selected = if (idx >= 0) idx else 0
+                    }
+                }
+            }
             .onFailure { error = it.message?.lineSequence()?.firstOrNull { l -> l.isNotBlank() } ?: "Could not read this link" }
         loading = false
     }

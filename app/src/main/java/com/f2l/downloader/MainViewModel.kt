@@ -90,6 +90,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         forceRedownload: Boolean = false
     ) {
         val clean = url.trim()
+        val userAgent = userAgent ?: settings.defaultUserAgent.trim().ifBlank { null }
+        val referer = referer ?: settings.defaultReferer.trim().ifBlank { null }
         val isMagnet = DownloadEngine.isMagnet(clean)
         if (!isMagnet && !clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
             return
@@ -215,6 +217,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Start waiting playlist items while fewer than [maxYtParallel] YouTube downloads are running. */
     fun pumpYtQueue() {
+        pumpYtOnly()
+        // generic queue: oldest waiting item first, as long as slots are free
+        val waitingYt = ytWaiting.toSet()
+        var free = settings.maxParallel.coerceAtLeast(1) - _items.value.count { it.status == DownloadItem.Status.DOWNLOADING }
+        if (free <= 0) return
+        _items.value
+            .filter { it.status == DownloadItem.Status.QUEUED && it.id !in waitingYt }
+            .sortedBy { it.id }
+            .forEach { if (free > 0) { start(it); free-- } }
+    }
+
+    private fun pumpYtOnly() {
         var slots = maxYtParallel - _items.value.count { it.ytKind != null && it.status == DownloadItem.Status.DOWNLOADING }
         while (slots > 0 && ytWaiting.isNotEmpty()) {
             val id = ytWaiting.removeFirst()
@@ -324,6 +338,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             update(item.id) { it.copy(status = DownloadItem.Status.PAUSED, error = WAIT_WIFI, speedBytesPerSec = 0) }
             return
         }
+        // Max parallel downloads: extra ones wait in the queue and start when a slot frees up
+        val running = _items.value.count { it.id != item.id && it.status == DownloadItem.Status.DOWNLOADING }
+        if (running >= settings.maxParallel.coerceAtLeast(1)) {
+            update(item.id) { it.copy(status = DownloadItem.Status.QUEUED, error = null, speedBytesPerSec = 0) }
+            return
+        }
         // old items may still carry an illegal name (":" etc.) -> fix it before the engine tries to create the file
         val safeName = if (item.isTorrent) item.fileName else sanitizeFileName(item.fileName)
         update(item.id) { it.copy(status = DownloadItem.Status.DOWNLOADING, error = null, fileName = safeName) }
@@ -360,6 +380,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .putExtra("id", item.id)
         )
         update(item.id) { it.copy(status = DownloadItem.Status.PAUSED, speedBytesPerSec = 0) }
+        pumpYtQueue()
     }
 
     fun delete(item: DownloadItem) {
@@ -370,7 +391,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .putExtra("tree", item.folderUri)
                 .putExtra("name", item.fileName)
         )
+        ytWaiting.remove(item.id)
         setItems(_items.value.filterNot { it.id == item.id })
+        pumpYtQueue()
+    }
+
+    /** After a backup import: show what is now saved. */
+    fun reloadFromRepo() { _items.value = repo.load() }
+
+    /** Backup text for the download list. */
+    fun exportDownloadsRaw(): String = repo.exportRaw()
+    fun importDownloadsRaw(text: String): Boolean {
+        if (!repo.importRaw(text)) return false
+        // nothing is running after an import: show active ones as paused so the buttons work
+        setItems(repo.load().map {
+            if (it.status == DownloadItem.Status.DOWNLOADING || it.status == DownloadItem.Status.QUEUED)
+                it.copy(status = DownloadItem.Status.PAUSED, speedBytesPerSec = 0) else it
+        })
+        return true
+    }
+
+    /** Space used by yt-dlp temp data of downloads that are finished or gone (safe to remove). */
+    fun staleCacheDirs(): List<java.io.File> {
+        val app = getApplication<Application>()
+        val root = java.io.File(app.getExternalFilesDir(null) ?: app.filesDir, "ytdlp")
+        val keep = _items.value.filter {
+            it.status == DownloadItem.Status.DOWNLOADING || it.status == DownloadItem.Status.QUEUED || it.status == DownloadItem.Status.PAUSED
+        }.map { it.id.toString() }.toSet()
+        return root.listFiles()?.filter { it.isDirectory && it.name !in keep } ?: emptyList()
     }
 
     fun update(id: Long, transform: (DownloadItem) -> DownloadItem) =

@@ -24,6 +24,8 @@ class DownloadService : Service() {
         const val ACTION_START = "START"
         const val ACTION_PAUSE = "PAUSE"
         const val ACTION_CANCEL = "CANCEL"
+        const val CH_DONE = "downloads_done"
+        const val CH_DONE_QUIET = "downloads_done_quiet"
         const val ACTION_PROGRESS = "com.f2l.DOWNLOAD_PROGRESS"
         const val ACTION_FINISHED = "com.f2l.DOWNLOAD_FINISHED"
         const val ACTION_FAILED = "com.f2l.DOWNLOAD_FAILED"
@@ -33,10 +35,15 @@ class DownloadService : Service() {
         super.onCreate()
         engine = DownloadEngine(this)
         repo = DownloadRepository(this)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("downloads", "Downloads", NotificationManager.IMPORTANCE_LOW)
-        )
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("downloads", "Downloads (progress)", NotificationManager.IMPORTANCE_LOW))
+        // finished / failed: normal channel with sound (user can change the sound in Android settings) + a silent one
+        nm.createNotificationChannel(NotificationChannel(CH_DONE, "Download finished", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_DONE_QUIET, "Download finished (silent)", NotificationManager.IMPORTANCE_LOW))
     }
+
+    private val appSettings by lazy { SettingsRepository(this) }
+    private fun doneChannel() = if (appSettings.quietNotifications) CH_DONE_QUIET else CH_DONE
 
     private fun persist(id: Long, transform: (DownloadItem) -> DownloadItem) {
         repo.update(id, transform)
@@ -234,7 +241,7 @@ class DownloadService : Service() {
                             downloadedBytes = prog.downloaded,
                             totalBytes = if (prog.total > 0) prog.total else it.totalBytes
                         ) }
-                        if (notificationsOn && canPostNotifications()) {
+                        if (notificationsOn && !appSettings.notifyOnlyWhenDone && canPostNotifications()) {
                             val percent = if (prog.total > 0) (prog.downloaded * 100 / prog.total).toInt() else 0
                             val speedText = formatSpeed(prog.speed)
                             val etaText = if (prog.total > prog.downloaded && prog.speed > 0) formatEta((prog.total - prog.downloaded) / prog.speed) else "--:--"
@@ -282,7 +289,7 @@ class DownloadService : Service() {
                 if (notificationsOn && canPostNotifications()) {
                     getSystemService(NotificationManager::class.java).notify(
                         notifId,
-                        NotificationCompat.Builder(this@DownloadService, "downloads")
+                        NotificationCompat.Builder(this@DownloadService, doneChannel())
                             .setSmallIcon(android.R.drawable.stat_sys_download_done)
                             .setContentTitle(name)
                             .setContentText("Download complete")
@@ -305,13 +312,19 @@ class DownloadService : Service() {
                     continue
                 }
                 val errorMsg = ErrorMessages.friendly(e)
+                if (appSettings.cleanOnFail) {
+                    // user chose: failed downloads leave no half files behind (Retry starts from 0)
+                    runCatching { deleteDownloadFiles(tree, name) }
+                    YtDlpEngine.deleteTmp(this@DownloadService, id)
+                    persist(id) { it.copy(downloadedBytes = 0) }
+                }
                 persist(id) { it.copy(status = DownloadItem.Status.FAILED, error = errorMsg, speedBytesPerSec = 0) }
                 sendBroadcast(Intent(ACTION_FAILED).setPackage(packageName)
                     .putExtra("id", id).putExtra("error", errorMsg))
                 if (notificationsOn && canPostNotifications()) {
                     getSystemService(NotificationManager::class.java).notify(
                         notifId,
-                        NotificationCompat.Builder(this@DownloadService, "downloads")
+                        NotificationCompat.Builder(this@DownloadService, doneChannel())
                             .setSmallIcon(android.R.drawable.stat_notify_error)
                             .setContentTitle(name)
                             .setContentText("Failed: $errorMsg")

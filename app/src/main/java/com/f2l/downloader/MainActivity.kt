@@ -77,37 +77,63 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-// ---- OceanMint palette: deep teal-navy + cyan/teal/lime accents ----
+// ---- Palettes: ocean (cyan/teal), aurora (indigo/violet), sunset (orange/rose). Chosen in Settings. ----
 private var BgDark = Color(0xFF04141C)
 private var Surface1 = Color(0xFF082630)
 private var Surface2 = Color(0xFF0C3340)
-private val AccentBlue = Color(0xFF14C8D8)
+private var AccentBlue = Color(0xFF14C8D8)
 private var TextPrimary = Color(0xFFECFEFF)
 private var TextSecondary = Color(0xFF8FBFC4)
+private var Blob1 = Color(0xFF0891B2)
+private var Blob2 = Color(0xFF3B82F6)
+private var Blob3 = Color(0xFF10B981)
 private val GreenOk = Color(0xFF4ADE80)
 private val AmberWarn = Color(0xFFF2A93B)
 private val RedErr = Color(0xFFE0554F)
 private val PurpleMagnet = Color(0xFFA855F7)
 private var isLightMode = false
 
-private fun applyPalette(mode: String) {
+private class PaletteSpec(
+    val accent: Long, val blobs: Triple<Long, Long, Long>,
+    val dark: List<Long>,   // bg, surface1, surface2, textPrimary, textSecondary
+    val light: List<Long>
+)
+
+private val PALETTES = mapOf(
+    "ocean" to PaletteSpec(
+        0xFF14C8D8, Triple(0xFF0891B2, 0xFF3B82F6, 0xFF10B981),
+        listOf(0xFF04141C, 0xFF082630, 0xFF0C3340, 0xFFECFEFF, 0xFF8FBFC4),
+        listOf(0xFFF0FAFA, 0xFFFFFFFF, 0xFFDDF1F2, 0xFF062027, 0xFF4B6B70)
+    ),
+    "aurora" to PaletteSpec(
+        0xFF8B7CFF, Triple(0xFF4F46E5, 0xFFC026D3, 0xFF0EA5E9),
+        listOf(0xFF0B1020, 0xFF121A36, 0xFF1B2347, 0xFFECEFFF, 0xFF9CA6D6),
+        listOf(0xFFF4F3FF, 0xFFFFFFFF, 0xFFE7E5FB, 0xFF1A1740, 0xFF5B5890)
+    ),
+    "sunset" to PaletteSpec(
+        0xFFFB923C, Triple(0xFFF97316, 0xFFE11D48, 0xFF7C3AED),
+        listOf(0xFF1A0B1E, 0xFF2A1230, 0xFF3B1A40, 0xFFFFF1E6, 0xFFD1A89A),
+        listOf(0xFFFFF6F0, 0xFFFFFFFF, 0xFFFDE6D8, 0xFF3A1A12, 0xFF8A5A4A)
+    )
+)
+
+private fun applyPalette(mode: String, theme: String = "ocean", amoled: Boolean = false) {
     isLightMode = mode == "light"
-    if (isLightMode) {
-        BgDark = Color(0xFFF0FAFA)
-        Surface1 = Color(0xFFFFFFFF)
-        Surface2 = Color(0xFFDDF1F2)
-        TextPrimary = Color(0xFF062027)
-        TextSecondary = Color(0xFF4B6B70)
-    } else {
-        BgDark = Color(0xFF04141C)
-        Surface1 = Color(0xFF082630)
-        Surface2 = Color(0xFF0C3340)
-        TextPrimary = Color(0xFFECFEFF)
-        TextSecondary = Color(0xFF8FBFC4)
+    val spec = PALETTES[theme] ?: PALETTES.getValue("ocean")
+    val c = if (isLightMode) spec.light else spec.dark
+    BgDark = Color(c[0]); Surface1 = Color(c[1]); Surface2 = Color(c[2])
+    TextPrimary = Color(c[3]); TextSecondary = Color(c[4])
+    AccentBlue = Color(spec.accent)
+    Blob1 = Color(spec.blobs.first); Blob2 = Color(spec.blobs.second); Blob3 = Color(spec.blobs.third)
+    if (amoled && !isLightMode) {
+        // true black: saves battery on OLED screens
+        BgDark = Color(0xFF000000); Surface1 = Color(0xFF0A0A0A); Surface2 = Color(0xFF151515)
     }
 }
 
@@ -136,17 +162,17 @@ private fun GlassBackground(content: @Composable BoxScope.() -> Unit) {
         Box(
             Modifier.size(260.dp).offset((-70).dp, (-60).dp).align(Alignment.TopStart)
                 .graphicsLayer { alpha = blobAlpha; renderEffect = blurEffect(70f) }
-                .background(Brush.radialGradient(listOf(Color(0xFF0891B2), Color.Transparent)), CircleShape)
+                .background(Brush.radialGradient(listOf(Blob1, Color.Transparent)), CircleShape)
         )
         Box(
             Modifier.size(230.dp).offset(70.dp, 260.dp).align(Alignment.TopEnd)
                 .graphicsLayer { alpha = blobAlpha; renderEffect = blurEffect(70f) }
-                .background(Brush.radialGradient(listOf(Color(0xFF3B82F6), Color.Transparent)), CircleShape)
+                .background(Brush.radialGradient(listOf(Blob2, Color.Transparent)), CircleShape)
         )
         Box(
             Modifier.size(200.dp).offset((-40).dp, 60.dp).align(Alignment.BottomStart)
                 .graphicsLayer { alpha = blobAlpha; renderEffect = blurEffect(70f) }
-                .background(Brush.radialGradient(listOf(Color(0xFF10B981), Color.Transparent)), CircleShape)
+                .background(Brush.radialGradient(listOf(Blob3, Color.Transparent)), CircleShape)
         )
         content()
     }
@@ -208,7 +234,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyPalette(SettingsRepository(application).themeMode)
+        SettingsRepository(application).let { applyPalette(it.themeMode, it.accentTheme, it.amoled) }
         if (intent?.action == Intent.ACTION_SEND) {
             incomingUrl = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
         } else if (intent?.action == Intent.ACTION_VIEW) {
@@ -233,7 +259,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { HOME, YOUTUBE, DOWNLOADS, FILES, SETTINGS }
+private enum class Tab { HOME, YOUTUBE, SETTINGS }
 private enum class StatusFilter { ALL, ACTIVE, COMPLETED, FAILED }
 private enum class SortMode(val label: String) { NEWEST("Newest first"), OLDEST("Oldest first"), NAME("Name A–Z"), SIZE("Size (largest)") }
 
@@ -264,6 +290,7 @@ fun F2LApp(vm: MainViewModel, sharedUrl: String) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeTick++ }
     LaunchedEffect(resumeTick) {
         delay(600) // clipboard is only readable once the window has focus
+        if (!vm.settings.clipboardBanner) { clipUrl = null; return@LaunchedEffect }
         val found = vm.extractUrls(clipboard.getText()?.text.orEmpty()).firstOrNull()
         clipUrl = if (found != null && found != dismissedClip && vm.items.value.none { it.url.equals(found, true) }) found else null
     }
@@ -386,20 +413,39 @@ fun F2LApp(vm: MainViewModel, sharedUrl: String) {
             containerColor = Color.Transparent,
             topBar = {
                 Row(
-                    Modifier.statusBarsPadding().padding(top = 6.dp, start = 14.dp)
-                        .glass(radius = 50.dp)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp, start = 14.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(Icons.Default.Download, null, tint = AccentBlue, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("F2L", color = TextPrimary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.glass(radius = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Download, null, tint = AccentBlue, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("F2L", color = TextPrimary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                    if (tab == Tab.HOME) {
+                        // shortcut to the download folder (replaces the old Files tab)
+                        Box(
+                            Modifier.glass(radius = 50.dp).clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                openDefaultFolder(appContext, vm.settings.defaultFolderUri)
+                            }.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.FolderOpen, "Open download folder", tint = AccentBlue, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Folder", color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
                 }
             },
             snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = tab == Tab.HOME || tab == Tab.DOWNLOADS,
+                    visible = tab == Tab.HOME,
                     enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
                     exit = scaleOut() + fadeOut()
                 ) {
@@ -437,8 +483,6 @@ fun F2LApp(vm: MainViewModel, sharedUrl: String) {
                         when (t) {
                             Tab.HOME -> DownloadListScreen(items, showFilters = true, filterDefault = StatusFilter.ALL, vm = vm)
                             Tab.YOUTUBE -> YouTubeScreen(vm, items, ytPrefill)
-                            Tab.DOWNLOADS -> DownloadListScreen(items, showFilters = false, filterDefault = StatusFilter.ACTIVE, vm = vm)
-                            Tab.FILES -> FilesScreen(items)
                             Tab.SETTINGS -> SettingsScreen(vm)
                         }
                     }
@@ -677,6 +721,7 @@ private fun YouTubeScreen(vm: MainViewModel, items: List<DownloadItem>, initialU
                     textSecondary = TextSecondary,
                     surface = Surface2,
                     canAdd = !submitting,
+                    defaultQuality = vm.settings.ytDefaultQuality,
                     onAdd = { info, option ->
                         submitting = true
                         vm.addYoutube(clean, folder, info, option, true)
@@ -703,8 +748,6 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
         val entries = listOf(
             Triple(Tab.HOME, Icons.Default.Home, stringResource(R.string.nav_home)),
             Triple(Tab.YOUTUBE, Icons.Default.PlayCircle, stringResource(R.string.nav_youtube)),
-            Triple(Tab.DOWNLOADS, Icons.Default.Download, stringResource(R.string.nav_downloads)),
-            Triple(Tab.FILES, Icons.Default.Folder, stringResource(R.string.nav_files)),
             Triple(Tab.SETTINGS, Icons.Default.Settings, stringResource(R.string.nav_settings))
         )
         entries.forEach { (t, icon, label) ->
@@ -784,6 +827,25 @@ private fun openDownloadedFile(context: android.content.Context, item: DownloadI
         android.widget.Toast.makeText(context, "No app found to open this file", android.widget.Toast.LENGTH_SHORT).show()
     } catch (e: Exception) {
         android.widget.Toast.makeText(context, "Couldn't open file: ${e.localizedMessage ?: "Unknown error"}", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun openDefaultFolder(context: android.content.Context, folderUri: String?) {
+    if (folderUri.isNullOrBlank()) {
+        android.widget.Toast.makeText(context, "Choose a download folder in Settings first", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    try {
+        val tree = Uri.parse(folderUri)
+        val dirUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+            tree, android.provider.DocumentsContract.getTreeDocumentId(tree)
+        )
+        context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(dirUri, android.provider.DocumentsContract.Document.MIME_TYPE_DIR)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(context, "Couldn't open the folder: ${Uri.parse(folderUri).lastPathSegment ?: ""}", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
@@ -947,6 +1009,11 @@ private fun DownloadListScreen(
 
     var selected by remember { mutableStateOf<DownloadItem?>(null) }
     var pendingDelete by remember { mutableStateOf<DownloadItem?>(null) }
+    // "Ask before deleting" can be turned off in Settings
+    fun askDelete(d: DownloadItem) {
+        if (vm.settings.confirmDelete) pendingDelete = d
+        else { vm.delete(d); if (selected?.id == d.id) selected = null }
+    }
 
     pendingDelete?.let { target ->
         AlertDialog(
@@ -970,7 +1037,7 @@ private fun DownloadListScreen(
         val live = items.find { it.id == sel.id } ?: sel
         DownloadDetailScreen(
             live, onBack = { selected = null }, onPause = { vm.pause(live) }, onResume = { vm.start(live) },
-            onDelete = { pendingDelete = live },
+            onDelete = { askDelete(live) },
             onOpen = { openDownloadedFile(context, live) },
             onShare = { shareDownloadedFile(context, live) }
         )
@@ -1002,7 +1069,7 @@ private fun DownloadListScreen(
         }
 
         // Search + sort
-        if (items.size > 1) {
+        if (items.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
@@ -1097,20 +1164,33 @@ private fun DownloadListScreen(
                         confirmValueChange = { v ->
                             if (v == SwipeToDismissBoxValue.EndToStart) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                pendingDelete = item
+                                askDelete(item)
+                            } else if (v == SwipeToDismissBoxValue.StartToEnd) {
+                                // swipe right: pause a running download / resume a paused or failed one
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                when (item.status) {
+                                    DownloadItem.Status.DOWNLOADING, DownloadItem.Status.QUEUED -> vm.pause(item)
+                                    DownloadItem.Status.PAUSED, DownloadItem.Status.FAILED -> vm.start(item)
+                                    else -> {}
+                                }
                             }
                             false
                         }
                     )
                     SwipeToDismissBox(
                         state = dismissState,
-                        enableDismissFromStartToEnd = false,
+                        enableDismissFromStartToEnd = item.status != DownloadItem.Status.COMPLETED,
                         modifier = Modifier.animateItem(),
                         backgroundContent = {
                             // draw only while swiping, else it shows through the translucent glass card
                             if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
                                 Box(Modifier.fillMaxSize().padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
                                     Icon(Icons.Default.Delete, null, tint = RedErr)
+                                }
+                            } else if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+                                Box(Modifier.fillMaxSize().padding(start = 24.dp), contentAlignment = Alignment.CenterStart) {
+                                    val running = item.status == DownloadItem.Status.DOWNLOADING || item.status == DownloadItem.Status.QUEUED
+                                    Icon(if (running) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = AccentBlue)
                                 }
                             }
                         }
@@ -1119,7 +1199,7 @@ private fun DownloadListScreen(
                             item,
                             onPause = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.pause(item) },
                             onResume = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); vm.start(item) },
-                            onDelete = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); pendingDelete = item },
+                            onDelete = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); askDelete(item) },
                             onClick = {
                                 if (item.status == DownloadItem.Status.COMPLETED) openDownloadedFile(context, item)
                                 else selected = item
@@ -1344,41 +1424,6 @@ private fun fileTypeIcon(name: String) = when (name.substringAfterLast('.', "").
     "pdf" -> Icons.Default.PictureAsPdf
     "exe", "msi", "bat", "sh" -> Icons.Default.Terminal
     else -> Icons.Default.InsertDriveFile
-}
-
-@Composable
-private fun FilesScreen(items: List<DownloadItem>) {
-    val context = LocalContext.current
-    val completed = items.filter { it.status == DownloadItem.Status.COMPLETED }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(stringResource(R.string.files_title), color = TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.files_subtitle), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(16.dp))
-        if (completed.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.files_empty), color = TextSecondary)
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(completed, key = { it.id }) { item ->
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().glass(radius = 16.dp).clickable { openDownloadedFile(context, item) }
-                    ) {
-                        Row(Modifier.padding(14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(fileTypeIcon(item.fileName), null, tint = GreenOk)
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(item.fileName, color = TextPrimary, maxLines = 1, modifier = Modifier.basicMarquee())
-                                Text(formatBytes(item.totalBytes), color = TextSecondary, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1758,6 +1803,7 @@ private fun AddDownloadScreen(
                         textSecondary = TextSecondary,
                         surface = Surface2,
                         canAdd = folder != null && !isSubmitting,
+                        defaultQuality = vm.settings.ytDefaultQuality,
                         onAdd = { info, option ->
                             isSubmitting = true
                             vm.addYoutube(url.trim(), folder ?: Uri.EMPTY, info, option, autoStart)
@@ -1847,6 +1893,48 @@ private fun SettingsScreen(vm: MainViewModel) {
     var showHelp by remember { mutableStateOf(false) }
     val updateScope = rememberCoroutineScope()
 
+    // ---- v3.10 settings state ----
+    var maxParallel by remember { mutableIntStateOf(settings.maxParallel) }
+    var ytQuality by remember { mutableStateOf(settings.ytDefaultQuality) }
+    var accentTheme by remember { mutableStateOf(settings.accentTheme) }
+    var amoled by remember { mutableStateOf(settings.amoled) }
+    var quiet by remember { mutableStateOf(settings.quietNotifications) }
+    var onlyDone by remember { mutableStateOf(settings.notifyOnlyWhenDone) }
+    var clipBanner by remember { mutableStateOf(settings.clipboardBanner) }
+    var confirmDel by remember { mutableStateOf(settings.confirmDelete) }
+    var cleanOnFail by remember { mutableStateOf(settings.cleanOnFail) }
+    var defaultUa by remember { mutableStateOf(settings.defaultUserAgent) }
+    var defaultRef by remember { mutableStateOf(settings.defaultReferer) }
+    var editField by remember { mutableStateOf<String?>(null) }      // "ua" | "referer"
+    var showLicenses by remember { mutableStateOf(false) }
+    var confirmImport by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cacheTick by remember { mutableIntStateOf(0) }
+    val downloadItems by vm.items.collectAsStateWithLifecycle()
+    var cacheBytes by remember { mutableLongStateOf(0L) }
+    var storage by remember { mutableStateOf<StorageInfo?>(null) }
+    LaunchedEffect(cacheTick, settings.defaultFolderUri) {
+        withContext(Dispatchers.IO) {
+            cacheBytes = vm.staleCacheDirs().sumOf { dirSize(it) } + dirSize(context.cacheDir)
+            storage = storageFor(settings.defaultFolderUri)
+        }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                val o = org.json.JSONObject()
+                o.put("app", "F2L Downloader")
+                o.put("version", BuildConfig.VERSION_NAME)
+                o.put("settings", settings.exportJson())
+                o.put("downloads", org.json.JSONArray(vm.exportDownloadsRaw()))
+                context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(o.toString(2).toByteArray()) }
+            }.isSuccess
+            android.widget.Toast.makeText(context, if (ok) "Backup saved" else "Backup failed", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) confirmImport = uri
+    }
+
     if (showHelp) {
         BackHandler { showHelp = false }
         HelpScreen(onBack = { showHelp = false })
@@ -1867,6 +1955,77 @@ private fun SettingsScreen(vm: MainViewModel) {
     }
 
     val folderLabel = defaultFolder?.let { Uri.parse(it).lastPathSegment ?: it } ?: "/storage/emulated/0/Download"
+
+    editField?.let { which ->
+        var text by remember(which) { mutableStateOf(if (which == "ua") defaultUa else defaultRef) }
+        AlertDialog(
+            onDismissRequest = { editField = null },
+            title = { Text(if (which == "ua") "Default User-Agent" else "Default Referer") },
+            text = {
+                Column {
+                    Text(
+                        if (which == "ua") "Used for every download that has no User-Agent of its own. Leave empty for the app default."
+                        else "Sent as Referer header for every download that has none. Leave empty to skip.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (which == "ua") { defaultUa = text.trim(); settings.defaultUserAgent = text.trim() }
+                    else { defaultRef = text.trim(); settings.defaultReferer = text.trim() }
+                    editField = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editField = null }) { Text("Cancel") } }
+        )
+    }
+
+    confirmImport?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { confirmImport = null },
+            title = { Text("Restore backup?") },
+            text = { Text("Your settings and the download list will be replaced by the backup file. Files already in your folder are not touched.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmImport = null
+                    val ok = runCatching {
+                        val txt = context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                        val o = org.json.JSONObject(txt)
+                        o.optJSONObject("settings")?.let { settings.importJson(it) }
+                        o.optJSONArray("downloads")?.let { vm.importDownloadsRaw(it.toString()) }
+                    }.isSuccess
+                    android.widget.Toast.makeText(context, if (ok) "Backup restored" else "This is not a valid F2L backup", android.widget.Toast.LENGTH_LONG).show()
+                    if (ok) (context as? android.app.Activity)?.recreate()
+                }) { Text("Restore", color = RedErr) }
+            },
+            dismissButton = { TextButton(onClick = { confirmImport = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showLicenses) {
+        AlertDialog(
+            onDismissRequest = { showLicenses = false },
+            title = { Text("Open-source components") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    listOf(
+                        "yt-dlp — github.com/yt-dlp/yt-dlp",
+                        "youtubedl-android (junkfood02 fork) — github.com/JunkFood02/youtubedl-android",
+                        "FFmpeg — ffmpeg.org",
+                        "OkHttp — square.github.io/okhttp",
+                        "Jetpack Compose & AndroidX — developer.android.com",
+                        "Kotlin & kotlinx.coroutines — kotlinlang.org"
+                    ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Each project is under its own license; see its page for details.", style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLicenses = false }) { Text("Close") } }
+        )
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text(stringResource(R.string.settings_title), color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -1889,6 +2048,18 @@ private fun SettingsScreen(vm: MainViewModel) {
             }
             SettingsRow(icon = Icons.Default.Folder, title = stringResource(R.string.row_download_folder), subtitle = folderLabel, onClick = { folderPicker.launch(null) })
             SettingsToggleRow(icon = Icons.Default.Wifi, title = stringResource(R.string.row_wifi_only), subtitle = stringResource(R.string.row_wifi_only_desc), checked = wifiOnly, onCheckedChange = { wifiOnly = it; settings.wifiOnly = it })
+            SettingsDropdownRow(
+                icon = Icons.Default.Layers, title = "Parallel downloads",
+                subtitle = "$maxParallel at a time — others wait in the queue",
+                options = (1..5).map { it.toString() to "$it at a time" },
+                onPick = { maxParallel = it.toInt(); settings.maxParallel = it.toInt(); vm.pumpYtQueue() }
+            )
+            SettingsDropdownRow(
+                icon = Icons.Default.PlayCircle, title = "YouTube default quality",
+                subtitle = ytQualityLabel(ytQuality),
+                options = listOf("ask", "2160", "1440", "1080", "720", "480", "audio").map { it to ytQualityLabel(it) },
+                onPick = { ytQuality = it; settings.ytDefaultQuality = it }
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1907,6 +2078,43 @@ private fun SettingsScreen(vm: MainViewModel) {
                 }
             }
             SettingsToggleRow(icon = Icons.Default.Notifications, title = stringResource(R.string.row_notifications), subtitle = stringResource(R.string.row_notifications_desc), checked = notifications, onCheckedChange = { notifications = it; settings.notifications = it })
+            SettingsDropdownRow(
+                icon = Icons.Default.ColorLens, title = "Color theme",
+                subtitle = when (accentTheme) { "aurora" -> "Aurora — indigo & violet"; "sunset" -> "Sunset — orange & rose"; else -> "OceanMint — cyan & teal" },
+                options = listOf("ocean" to "OceanMint — cyan & teal", "aurora" to "Aurora — indigo & violet", "sunset" to "Sunset — orange & rose"),
+                onPick = { if (it != accentTheme) { accentTheme = it; settings.accentTheme = it; (context as? android.app.Activity)?.recreate() } }
+            )
+            SettingsToggleRow(
+                icon = Icons.Default.DarkMode, title = "AMOLED black", subtitle = "Pure black background in dark mode — saves battery on OLED",
+                checked = amoled, onCheckedChange = { amoled = it; settings.amoled = it; (context as? android.app.Activity)?.recreate() }
+            )
+            SettingsToggleRow(
+                icon = Icons.Default.NotificationsOff, title = "Silent notifications", subtitle = "No sound or vibration when a download finishes or fails",
+                checked = quiet, onCheckedChange = { quiet = it; settings.quietNotifications = it }
+            )
+            SettingsToggleRow(
+                icon = Icons.Default.NotificationsNone, title = "Only notify when finished", subtitle = "Hide the live progress notification updates",
+                checked = onlyDone, onCheckedChange = { onlyDone = it; settings.notifyOnlyWhenDone = it }
+            )
+            SettingsRow(
+                icon = Icons.Default.MusicNote, title = "Notification sound", subtitle = "Pick the finished sound in Android settings",
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, DownloadService.CH_DONE)
+                        })
+                    }
+                }
+            )
+            SettingsToggleRow(
+                icon = Icons.Default.ContentPaste, title = "Clipboard link banner", subtitle = "Offer to download a link you copied",
+                checked = clipBanner, onCheckedChange = { clipBanner = it; settings.clipboardBanner = it }
+            )
+            SettingsToggleRow(
+                icon = Icons.Default.DeleteOutline, title = "Confirm before delete", subtitle = "Ask first when you delete or swipe away a download",
+                checked = confirmDel, onCheckedChange = { confirmDel = it; settings.confirmDelete = it }
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1922,6 +2130,69 @@ private fun SettingsScreen(vm: MainViewModel) {
                     }
                 }
             }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        SettingsSection(title = "Network & cleanup") {
+            SettingsRow(
+                icon = Icons.Default.Language, title = "Default User-Agent",
+                subtitle = defaultUa.ifBlank { "App default" }, onClick = { editField = "ua" }
+            )
+            SettingsRow(
+                icon = Icons.Default.Link, title = "Default Referer",
+                subtitle = defaultRef.ifBlank { "None" }, onClick = { editField = "referer" }
+            )
+            SettingsToggleRow(
+                icon = Icons.Default.CleaningServices, title = "Clean failed downloads",
+                subtitle = "Remove half-downloaded data when a download fails (Retry then starts from 0)",
+                checked = cleanOnFail, onCheckedChange = { cleanOnFail = it; settings.cleanOnFail = it }
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        SettingsSection(title = "Storage & backup") {
+            val done = downloadItems.filter { it.status == DownloadItem.Status.COMPLETED }
+            val doneBytes = done.sumOf { it.downloadedBytes.coerceAtLeast(0L) }
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                val st = storage
+                if (st != null && st.total > 0) {
+                    val usedFrac = ((st.total - st.free).toFloat() / st.total.toFloat()).coerceIn(0f, 1f)
+                    Text("${formatBytes(st.free)} free of ${formatBytes(st.total)}", color = TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    F2LProgressBar(usedFrac, if (usedFrac > 0.9f) RedErr else AccentBlue, 8.dp)
+                } else {
+                    Text("Storage info not available for this folder", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "${done.size} finished downloads · ${formatBytes(doneBytes)} downloaded with F2L",
+                    color = TextSecondary, style = MaterialTheme.typography.bodySmall
+                )
+            }
+            SettingsRow(
+                icon = Icons.Default.DeleteSweep, title = "Clear cache",
+                subtitle = if (cacheBytes > 0) "${formatBytes(cacheBytes)} of temporary data — paused downloads are kept" else "Nothing to clear",
+                onClick = {
+                    updateScope.launch {
+                        withContext(Dispatchers.IO) {
+                            vm.staleCacheDirs().forEach { it.deleteRecursively() }
+                            context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                        }
+                        cacheTick++
+                        android.widget.Toast.makeText(context, "Cache cleared", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+            SettingsRow(
+                icon = Icons.Default.Upload, title = "Backup settings & list",
+                subtitle = "Save to a file you can restore later",
+                onClick = { exportLauncher.launch("f2l-backup-${java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())}.json") }
+            )
+            SettingsRow(
+                icon = Icons.Default.Download, title = "Restore from backup",
+                subtitle = "Load a backup file",
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1959,23 +2230,7 @@ private fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(24.dp))
-        Card(modifier = Modifier.fillMaxWidth().glass(radius = 18.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(14.dp)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("F2L Downloader", color = TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.dev_version, BuildConfig.VERSION_NAME), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.dev_developed_by), color = TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text("Goutham Josh", color = TextPrimary, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                Text(
-                    "github.com/GouthamSER",
-                    color = AccentBlue, textDecoration = TextDecoration.Underline,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.clickable {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/GouthamSER")))
-                    }
-                )
-            }
-        }
+        AboutSection(onLicenses = { showLicenses = true })
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -2028,6 +2283,169 @@ private fun speedLabel(kb: Int): String = when {
     kb <= 0 -> "Unlimited"
     kb >= 1024 -> "${kb / 1024} MB/s"
     else -> "$kb KB/s"
+}
+
+private data class StorageInfo(val free: Long, val total: Long)
+
+private fun storageFor(folderUri: String?): StorageInfo? = try {
+    val vol = folderUri?.let { android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(it)).substringBefore(':') }
+    val dir = if (vol == null || vol == "primary") android.os.Environment.getExternalStorageDirectory() else java.io.File("/storage/$vol")
+    val path = if (dir.exists()) dir.path else android.os.Environment.getExternalStorageDirectory().path
+    val st = android.os.StatFs(path)
+    StorageInfo(st.availableBytes, st.totalBytes)
+} catch (e: Exception) { null }
+
+private fun dirSize(f: java.io.File): Long =
+    if (!f.exists()) 0L else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+private fun ytQualityLabel(q: String) = when (q) {
+    "ask" -> "Ask every time (best preselected)"
+    "audio" -> "Audio (MP3)"
+    "2160" -> "4K (2160p)"
+    "1440" -> "1440p"
+    else -> "${q}p"
+}
+
+@Composable
+private fun SettingsDropdownRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    options: List<Pair<String, String>>,
+    onPick: (String) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SettingsRow(icon = icon, title = title, subtitle = subtitle, onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPick(value) })
+            }
+        }
+    }
+}
+
+private const val APP_REPO = "https://github.com/GouthamSER/F2L-Downloader-App"
+private const val DEV_UPI = "gouthamjosh22-3@oksbi"
+/** Developer contact address for the Email button. Fill in; the button is hidden while this is empty. */
+private const val DEV_EMAIL = ""
+
+private fun openLink(context: android.content.Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(context, "No app found to open this link", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun donateUpi(context: android.content.Context) {
+    val uri = Uri.parse("upi://pay?pa=$DEV_UPI&pn=${Uri.encode("Goutham Josh")}&tn=${Uri.encode("F2L Downloader support")}&cu=INR")
+    try {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Pay with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        copyUpi(context)
+    }
+}
+
+private fun copyUpi(context: android.content.Context) {
+    val cm = context.getSystemService(ClipboardManager::class.java)
+    cm?.setPrimaryClip(ClipData.newPlainText("UPI ID", DEV_UPI))
+    android.widget.Toast.makeText(context, "UPI ID copied: $DEV_UPI", android.widget.Toast.LENGTH_LONG).show()
+}
+
+@Composable
+private fun LinkChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    tint: Color = AccentBlue,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier.glass(radius = 14.dp).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AboutSection(onLicenses: () -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().glass(radius = 18.dp).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.drawable.f2l_logo), contentDescription = null,
+                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("F2L Downloader", color = TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dev_version, BuildConfig.VERSION_NAME), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.dev_developed_by), color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+        Text("Goutham Josh", color = TextPrimary, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinkChip(Icons.Default.Code, "GitHub", Modifier.weight(1f)) { openLink(context, "https://github.com/GouthamSER") }
+            LinkChip(Icons.Default.Language, "Website", Modifier.weight(1f)) { openLink(context, "https://gouthamjosh.vercel.app") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinkChip(Icons.Default.CameraAlt, "Instagram", Modifier.weight(1f)) { openLink(context, "https://instagram.com/im_goutham_josh") }
+            if (DEV_EMAIL.isNotBlank()) {
+                LinkChip(Icons.Default.Email, "Email", Modifier.weight(1f)) {
+                    openLink(context, "mailto:$DEV_EMAIL?subject=" + Uri.encode("F2L Downloader ${BuildConfig.VERSION_NAME}"))
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text("Support & feedback", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinkChip(Icons.Default.BugReport, "Report bug", Modifier.weight(1f)) {
+                val body = "App: ${BuildConfig.VERSION_NAME}\nAndroid: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\nDevice: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n\nWhat happened:\n"
+                openLink(context, "$APP_REPO/issues/new?title=" + Uri.encode("Bug: ") + "&body=" + Uri.encode(body))
+            }
+            LinkChip(Icons.Default.Lightbulb, "Request feature", Modifier.weight(1f)) {
+                openLink(context, "$APP_REPO/issues/new?title=" + Uri.encode("Feature: ") + "&labels=enhancement")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinkChip(Icons.Default.Star, "Star on GitHub", Modifier.weight(1f)) { openLink(context, APP_REPO) }
+            LinkChip(Icons.Default.Share, "Share app", Modifier.weight(1f)) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "F2L Downloader — fast, resumable downloads with YouTube video & MP3.\n$APP_REPO/releases/latest")
+                }
+                context.startActivity(Intent.createChooser(send, "Share F2L Downloader").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinkChip(Icons.Default.History, "What's new", Modifier.weight(1f)) { openLink(context, "$APP_REPO/releases") }
+            LinkChip(Icons.Default.Description, "Open-source", Modifier.weight(1f)) { onLicenses() }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text("Support the developer", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinkChip(Icons.Default.Favorite, "Donate (UPI)", Modifier.weight(1f), tint = Color(0xFFF43F5E)) { donateUpi(context) }
+            LinkChip(Icons.Default.ContentCopy, "Copy UPI ID", Modifier.weight(1f)) { copyUpi(context) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(DEV_UPI, color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 @Composable

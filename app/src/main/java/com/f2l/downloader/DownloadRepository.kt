@@ -16,6 +16,18 @@ class DownloadRepository(context: Context) {
         saveLocked(loadLocked().map { if (it.id == id) transform(it) else it })
     }
 
+    fun exportRaw(): String = synchronized(LOCK) { prefs.getString("items", "[]") ?: "[]" }
+
+    /** Replace the list with a backup. Returns false when the text is not a valid list. */
+    fun importRaw(text: String): Boolean = synchronized(LOCK) {
+        try {
+            JSONArray(text) // validate
+            prefs.edit().putString("items", text).apply()
+            loadLocked() // make sure it parses into items
+            true
+        } catch (e: Exception) { false }
+    }
+
     private fun loadLocked(): List<DownloadItem> {
         val a = JSONArray(prefs.getString("items", "[]") ?: "[]")
         return buildList {
