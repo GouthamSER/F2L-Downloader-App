@@ -4,7 +4,7 @@
 
 An Android download manager built with Kotlin + Jetpack Compose. Multi-threaded direct-link downloads, a Liquid Glass UI, BitTorrent/magnet integration, and advanced network capabilities.
 
-Version **3.9.0**
+Version **3.10.0**
 
 ## Features
 
