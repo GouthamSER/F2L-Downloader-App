@@ -19,6 +19,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -32,6 +33,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.Canvas
@@ -158,19 +161,23 @@ private fun colorScheme() = if (isLightMode) {
 @Composable
 private fun GlassBackground(content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(BgDark)) {
-        val blobAlpha = if (isLightMode) 0.35f else 0.55f
+        val blobAlpha = if (isLightMode) 0.35f else 0.62f
+        val drift = rememberInfiniteTransition(label = "drift")
+        val d1 by drift.animateFloat(-30f, 30f, infiniteRepeatable(tween(9000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d1")
+        val d2 by drift.animateFloat(25f, -35f, infiniteRepeatable(tween(11000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d2")
+        val d3 by drift.animateFloat(-20f, 40f, infiniteRepeatable(tween(13000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "d3")
         Box(
-            Modifier.size(260.dp).offset((-70).dp, (-60).dp).align(Alignment.TopStart)
+            Modifier.size(260.dp).offset((-70 + d1).dp, (-60 + d2).dp).align(Alignment.TopStart)
                 .graphicsLayer { alpha = blobAlpha; renderEffect = blurEffect(70f) }
                 .background(Brush.radialGradient(listOf(Blob1, Color.Transparent)), CircleShape)
         )
         Box(
-            Modifier.size(230.dp).offset(70.dp, 260.dp).align(Alignment.TopEnd)
+            Modifier.size(230.dp).offset((70 + d2).dp, (260 + d3).dp).align(Alignment.TopEnd)
                 .graphicsLayer { alpha = blobAlpha; renderEffect = blurEffect(70f) }
                 .background(Brush.radialGradient(listOf(Blob2, Color.Transparent)), CircleShape)
         )
         Box(
-            Modifier.size(200.dp).offset((-40).dp, 60.dp).align(Alignment.BottomStart)
+            Modifier.size(200.dp).offset((-40 + d3).dp, (60 + d1).dp).align(Alignment.BottomStart)
                 .graphicsLayer { alpha = blobAlpha; renderEffect = blurEffect(70f) }
                 .background(Brush.radialGradient(listOf(Blob3, Color.Transparent)), CircleShape)
         )
@@ -185,13 +192,41 @@ private fun blurEffect(radiusPx: Float): androidx.compose.ui.graphics.RenderEffe
             .asComposeRenderEffect()
     } else null
 
-private fun Modifier.glass(radius: androidx.compose.ui.unit.Dp = 20.dp): Modifier {
-    val tint = if (isLightMode) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f)
-    val border = if (isLightMode) Color.White.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.18f)
+private fun Modifier.glass(radius: androidx.compose.ui.unit.Dp = 20.dp, strong: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(radius)
+    val hi = if (isLightMode) 0.75f else if (strong) 0.26f else 0.17f
+    val lo = if (isLightMode) 0.40f else if (strong) 0.09f else 0.05f
+    val fill = Brush.linearGradient(
+        0f to Color.White.copy(alpha = hi), 1f to Color.White.copy(alpha = lo),
+        start = Offset(0f, 0f), end = Offset(600f, 900f)
+    )
+    // specular rim: bright top-left edge, faint middle, soft bounce light bottom-right
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = if (isLightMode) 0.95f else 0.60f),
+        0.45f to Color.White.copy(alpha = if (isLightMode) 0.25f else 0.06f),
+        1f to Color.White.copy(alpha = if (isLightMode) 0.60f else 0.28f),
+        start = Offset(0f, 0f), end = Offset(500f, 700f)
+    )
     return this
-        .clip(RoundedCornerShape(radius))
-        .background(tint)
-        .border(1.dp, border, RoundedCornerShape(radius))
+        .shadow(
+            elevation = if (strong) 14.dp else 8.dp, shape = shape, clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = AccentBlue.copy(alpha = 0.25f)
+        )
+        .clip(shape)
+        .background(fill)
+        .drawWithContent {
+            drawContent()
+            // top sheen: soft light band along the upper edge like curved glass
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (isLightMode) 0.35f else 0.12f),
+                    1f to Color.Transparent,
+                    endY = size.height * 0.42f
+                ),
+                size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.42f)
+            )
+        }
+        .border(1.2.dp, rim, shape)
 }
 
 class MainActivity : ComponentActivity() {
@@ -741,27 +776,42 @@ private fun YouTubeScreen(vm: MainViewModel, items: List<DownloadItem>, initialU
 
 @Composable
 private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
-    NavigationBar(
-        containerColor = Color.Transparent,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).glass(radius = 24.dp)
+    val entries = listOf(
+        Triple(Tab.HOME, Icons.Default.Home, stringResource(R.string.nav_home)),
+        Triple(Tab.YOUTUBE, Icons.Default.PlayCircle, stringResource(R.string.nav_youtube)),
+        Triple(Tab.SETTINGS, Icons.Default.Settings, stringResource(R.string.nav_settings))
+    )
+    val idx = entries.indexOfFirst { it.first == current }.coerceAtLeast(0)
+    Box(
+        Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)
+            .fillMaxWidth().glass(radius = 32.dp, strong = true)
     ) {
-        val entries = listOf(
-            Triple(Tab.HOME, Icons.Default.Home, stringResource(R.string.nav_home)),
-            Triple(Tab.YOUTUBE, Icons.Default.PlayCircle, stringResource(R.string.nav_youtube)),
-            Triple(Tab.SETTINGS, Icons.Default.Settings, stringResource(R.string.nav_settings))
-        )
-        entries.forEach { (t, icon, label) ->
-            NavigationBarItem(
-                selected = current == t,
-                onClick = { onSelect(t) },
-                icon = { Icon(icon, label) },
-                label = { Text(label) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = AccentBlue, selectedTextColor = AccentBlue,
-                    unselectedIconColor = TextSecondary, unselectedTextColor = TextSecondary,
-                    indicatorColor = Color.White.copy(alpha = if (isLightMode) 0.4f else 0.12f)
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(6.dp)) {
+            val slot = maxWidth / entries.size
+            val x by animateDpAsState(slot * idx, spring(dampingRatio = 0.72f, stiffness = 380f), label = "lens")
+            // sliding glass lens behind the selected tab
+            Box(
+                Modifier.offset(x = x).width(slot).height(58.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Brush.verticalGradient(listOf(AccentBlue.copy(alpha = 0.32f), AccentBlue.copy(alpha = 0.12f))))
+                    .border(1.dp, Color.White.copy(alpha = if (isLightMode) 0.7f else 0.30f), RoundedCornerShape(26.dp))
             )
+            Row(Modifier.fillMaxWidth().height(58.dp)) {
+                entries.forEach { (t, icon, label) ->
+                    val sel = current == t
+                    val sc by animateFloatAsState(if (sel) 1.12f else 1f, spring(dampingRatio = 0.5f), label = "tabScale")
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .clip(RoundedCornerShape(26.dp))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(t) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(icon, label, tint = if (sel) AccentBlue else TextSecondary, modifier = Modifier.size(24.dp).graphicsLayer { scaleX = sc; scaleY = sc })
+                        Text(label, color = if (sel) AccentBlue else TextSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
         }
     }
 }
@@ -1059,8 +1109,8 @@ private fun DownloadListScreen(
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); filter = f },
                         label = { Text(label) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentBlue, selectedLabelColor = Color.White,
-                            containerColor = Surface1, labelColor = TextSecondary
+                            selectedContainerColor = AccentBlue.copy(alpha = 0.85f), selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = if (isLightMode) 0.5f else 0.09f), labelColor = TextSecondary
                         )
                     )
                 }
@@ -1101,16 +1151,34 @@ private fun DownloadListScreen(
             val dot by rememberInfiniteTransition(label = "dot").animateFloat(
                 0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "dotAlpha"
             )
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp).glass(radius = 14.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(8.dp).alpha(dot).clip(CircleShape).background(AccentBlue))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${activeNow.size} downloading · ${formatBytes(totalSpeed)}/s",
-                    color = TextPrimary, style = MaterialTheme.typography.labelLarge
-                )
+            val doneN = items.count { it.status == DownloadItem.Status.COMPLETED }
+            val queuedN = items.count { it.status == DownloadItem.Status.QUEUED }
+            val tot = activeNow.sumOf { it.totalBytes.coerceAtLeast(0L) }
+            val got = activeNow.sumOf { it.downloadedBytes.coerceAtLeast(0L) }
+            val frac = if (tot > 0) (got.toFloat() / tot).coerceIn(0f, 1f) else 0f
+            val fracAnim by animateFloatAsState(frac, tween(400), label = "heroProg")
+            Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).glass(radius = 24.dp, strong = true).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).alpha(dot).clip(CircleShape).background(AccentBlue))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Live", color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.weight(1f))
+                    Text("${activeNow.size} active · $queuedN queued · $doneN done", color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(formatBytes(totalSpeed), color = TextPrimary, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    Text(" /s", color = AccentBlue, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
+                    Spacer(Modifier.weight(1f))
+                    if (tot > 0) Text("${(frac * 100).toInt()}%", color = TextPrimary, style = MaterialTheme.typography.titleMedium)
+                }
+                if (tot > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.12f))) {
+                        Box(Modifier.fillMaxWidth(fracAnim).fillMaxHeight().clip(RoundedCornerShape(50))
+                            .background(Brush.horizontalGradient(listOf(AccentBlue, Blob2))))
+                    }
+                }
             }
         }
 
@@ -1891,6 +1959,7 @@ private fun SettingsScreen(vm: MainViewModel) {
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
     var showHelp by remember { mutableStateOf(false) }
+    var showNotes by remember { mutableStateOf(false) }
     val updateScope = rememberCoroutineScope()
 
     // ---- v3.10 settings state ----
@@ -1935,6 +2004,14 @@ private fun SettingsScreen(vm: MainViewModel) {
         if (uri != null) confirmImport = uri
     }
 
+    if (showNotes) {
+        BackHandler { showNotes = false }
+        ReleaseNotesScreen(
+            accent = AccentBlue, textPrimary = TextPrimary, textSecondary = TextSecondary, surface = Surface1,
+            onBack = { showNotes = false }, onOpen = { openLink(context, it) }
+        )
+        return
+    }
     if (showHelp) {
         BackHandler { showHelp = false }
         HelpScreen(onBack = { showHelp = false })
@@ -2198,6 +2275,10 @@ private fun SettingsScreen(vm: MainViewModel) {
         Spacer(Modifier.height(20.dp))
         SettingsSection(title = "Help & updates") {
             SettingsRow(
+                icon = Icons.Default.NewReleases, title = "What's new",
+                subtitle = "Release notes for every version", onClick = { showNotes = true }
+            )
+            SettingsRow(
                 icon = Icons.Default.SystemUpdate, title = "Check for updates",
                 subtitle = if (checkingUpdate) "Checking…" else updateStatus ?: "Current version ${BuildConfig.VERSION_NAME}",
                 onClick = {
@@ -2230,7 +2311,7 @@ private fun SettingsScreen(vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(24.dp))
-        AboutSection(onLicenses = { showLicenses = true })
+        AboutSection(onLicenses = { showLicenses = true }, onNotes = { showNotes = true })
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -2372,7 +2453,7 @@ private fun LinkChip(
 }
 
 @Composable
-private fun AboutSection(onLicenses: () -> Unit) {
+private fun AboutSection(onLicenses: () -> Unit, onNotes: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().glass(radius = 18.dp).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2432,7 +2513,7 @@ private fun AboutSection(onLicenses: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LinkChip(Icons.Default.History, "What's new", Modifier.weight(1f)) { openLink(context, "$APP_REPO/releases") }
+            LinkChip(Icons.Default.History, "What's new", Modifier.weight(1f)) { onNotes() }
             LinkChip(Icons.Default.Description, "Open-source", Modifier.weight(1f)) { onLicenses() }
         }
 
