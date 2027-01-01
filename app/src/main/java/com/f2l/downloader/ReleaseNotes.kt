@@ -41,6 +41,15 @@ object ReleaseNotes {
     /** Shown offline or when GitHub has no releases yet. Newest first. */
     val bundled = listOf(
         ReleaseNote(
+            "3.11.1", "F2L Downloader 3.11.1", "", """
+            ## Fixed
+            - Removed the dark boxes inside glass cards, banner and tab bar
+            - Last download is no longer hidden behind the tab bar
+            ## Changed
+            - Search bar and sort button removed from Home for a cleaner look
+        """.trimIndent(), "https://github.com/GouthamSER/F2L-Downloader-App/releases", false
+        ),
+        ReleaseNote(
             "3.11.0", "F2L Downloader 3.11.0", "", """
             ## New
             - Liquid Glass look: frosted layered surfaces, bright glass edges, soft shadows

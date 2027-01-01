@@ -33,7 +33,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -208,10 +207,6 @@ private fun Modifier.glass(radius: androidx.compose.ui.unit.Dp = 20.dp, strong: 
         start = Offset(0f, 0f), end = Offset(500f, 700f)
     )
     return this
-        .shadow(
-            elevation = if (strong) 14.dp else 8.dp, shape = shape, clip = false,
-            ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = AccentBlue.copy(alpha = 0.25f)
-        )
         .clip(shape)
         .background(fill)
         .drawWithContent {
@@ -1118,32 +1113,6 @@ private fun DownloadListScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        // Search + sort
-        if (items.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.weight(1f), singleLine = true,
-                    placeholder = { Text("Search downloads") },
-                    leadingIcon = { Icon(Icons.Default.Search, null, tint = TextSecondary) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, null, tint = TextSecondary) }
-                    }
-                )
-                Box {
-                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.Default.SwapVert, "Sort", tint = AccentBlue) }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        SortMode.entries.forEach { m ->
-                            DropdownMenuItem(
-                                text = { Text(m.label + if (m == sort) "  ✓" else "") },
-                                onClick = { sort = m; sortMenu = false }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // Live summary bar: appears while something is downloading
         val activeNow = items.filter { it.status == DownloadItem.Status.DOWNLOADING }
         AnimatedVisibility(visible = activeNow.isNotEmpty(), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
@@ -1225,7 +1194,7 @@ private fun DownloadListScreen(
                 }
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 90.dp)) {
                 items(filtered, key = { it.id }) { item ->
                     // swipe left to delete (asks for confirmation, card snaps back)
                     val dismissState = rememberSwipeToDismissBoxState(

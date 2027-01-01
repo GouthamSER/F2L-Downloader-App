@@ -1,4 +1,3 @@
-💎 New Liquid Glass look: frosted layered surfaces, specular edges, soft shadows
-🫧 Floating glass tab bar with a sliding lens indicator
-🌊 Live drifting background glow
-📊 New Live hero card: total speed, progress, active/queued/done counts
+🧼 Cleaner glass: dark boxes inside cards, banner and tab bar removed
+🔧 Last download no longer hidden behind the tab bar
+✂️ Search bar and sort button removed from Home
